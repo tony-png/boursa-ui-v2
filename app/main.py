@@ -1,0 +1,236 @@
+from fastapi import FastAPI, Request, Depends, HTTPException, status, Form
+from fastapi.templating import Jinja2Templates
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from starlette.middleware.sessions import SessionMiddleware
+import httpx
+import os
+from typing import List, Optional
+
+app = FastAPI(title="Boursa Trading UI")
+
+# Add session middleware for authentication
+app.add_middleware(SessionMiddleware, secret_key="your-secret-key-change-in-production")
+
+# Mount static files and templates
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+templates = Jinja2Templates(directory="app/templates")
+
+# External API configuration
+EXTERNAL_API_BASE = "http://localhost:8001"
+STOCK_API_BASE = "http://localhost:8000"
+
+# Helper functions for stock data
+async def get_stock_data(symbols: List[str]) -> List[dict]:
+    """Fetch stock data from external API"""
+    if not symbols:
+        return []
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            # Use the multiple stocks endpoint
+            symbols_param = ",".join(symbols)
+            response = await client.get(f"{STOCK_API_BASE}/stocks?symbols={symbols_param}")
+            
+            if response.status_code == 200:
+                response_data = response.json()
+                
+                # Handle the new API structure: {"success": true, "data": {"AAPL": {"data": {...}}, ...}}
+                if isinstance(response_data, dict) and "data" in response_data:
+                    stock_list = []
+                    stocks_data = response_data.get("data", {})
+                    
+                    for symbol, stock_wrapper in stocks_data.items():
+                        if isinstance(stock_wrapper, dict) and "data" in stock_wrapper:
+                            stock_info = stock_wrapper["data"]
+                            if isinstance(stock_info, dict):
+                                # Map the API fields to our expected format
+                                mapped_stock = {
+                                    "symbol": stock_info.get("symbol", symbol),
+                                    "price": stock_info.get("last_price", 0.0),  # Map last_price to price
+                                    "change": 0.0,  # API doesn't provide this, set to 0
+                                    "change_percent": 0.0  # API doesn't provide this, set to 0
+                                }
+                                stock_list.append(mapped_stock)
+                    
+                    return validate_stock_data(stock_list)
+                
+                # Fallback: Handle legacy response formats for backward compatibility
+                elif isinstance(response_data, list):
+                    # Expected format: [{"symbol": "AAPL", "price": 175.43, ...}, ...]
+                    return validate_stock_data(response_data)
+                elif isinstance(response_data, dict) and "data" not in response_data:
+                    # Handle dict format: {"AAPL": {"price": 175.43, ...}, ...}
+                    stock_list = []
+                    for symbol, stock_info in response_data.items():
+                        if isinstance(stock_info, dict):
+                            stock_info["symbol"] = symbol
+                            stock_list.append(stock_info)
+                    return validate_stock_data(stock_list)
+                else:
+                    # Unexpected format
+                    return []
+            else:
+                # API error - return empty list
+                return []
+    except Exception as e:
+        # Network error or other exception - return empty list
+        return []
+
+def validate_stock_data(stock_list: List[dict]) -> List[dict]:
+    """Validate and clean stock data to ensure required fields exist"""
+    validated_stocks = []
+    
+    for stock in stock_list:
+        if isinstance(stock, dict) and "symbol" in stock:
+            # Ensure all required fields exist with defaults
+            validated_stock = {
+                "symbol": stock.get("symbol", "UNKNOWN"),
+                "price": float(stock.get("price", 0.0)),
+                "change": float(stock.get("change", 0.0)),
+                "change_percent": float(stock.get("change_percent", 0.0))
+            }
+            validated_stocks.append(validated_stock)
+    
+    return validated_stocks
+
+# Simple auth dependency
+def get_current_user(request: Request):
+    if not request.session.get("authenticated"):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return request.session.get("username")
+
+@app.get("/", response_class=HTMLResponse)
+async def root(request: Request):
+    if request.session.get("authenticated"):
+        return RedirectResponse(url="/dashboard", status_code=302)
+    return templates.TemplateResponse("login.html", {"request": request})
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    return templates.TemplateResponse("login.html", {"request": request})
+
+@app.post("/login")
+async def login(request: Request):
+    form = await request.form()
+    username = form.get("username")
+    password = form.get("password")
+    
+    # Simple hardcoded authentication
+    if username == "test" and password == "test":
+        request.session["authenticated"] = True
+        request.session["username"] = username
+        return RedirectResponse(url="/dashboard", status_code=302)
+    else:
+        return templates.TemplateResponse("login.html", {
+            "request": request, 
+            "error": "Invalid credentials"
+        })
+
+@app.get("/logout")
+async def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse(url="/", status_code=302)
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard(request: Request, current_user: str = Depends(get_current_user)):
+    # Initialize default symbols if not in session
+    if "symbols" not in request.session:
+        request.session["symbols"] = ["AAPL", "MSFT", "GOOGL"]
+    
+    symbols = request.session.get("symbols", [])
+    
+    try:
+        # Fetch account data from external API
+        async with httpx.AsyncClient() as client:
+            response = await client.get(f"{EXTERNAL_API_BASE}/api/v1/account")
+            if response.status_code == 200:
+                account_data = response.json()
+                # Extract account value from the response
+                account_values = account_data.get("account_values", {})
+                
+                # Get the specific values from the account data
+                net_liquidation = account_values.get("NetLiquidation", {}).get("value", "N/A")
+                total_cash = account_values.get("TotalCashValue", {}).get("value", "N/A")
+                
+                # Fetch stock data for tracked symbols
+                stock_data = await get_stock_data(symbols)
+                    
+                return templates.TemplateResponse("dashboard.html", {
+                    "request": request,
+                    "username": current_user,
+                    "account_value": net_liquidation,
+                    "cash_value": total_cash,
+                    "api_connected": True,
+                    "symbols": symbols,
+                    "stock_data": stock_data
+                })
+            else:
+                # API error - no data available
+                stock_data = await get_stock_data(symbols)
+                return templates.TemplateResponse("dashboard.html", {
+                    "request": request,
+                    "username": current_user,
+                    "account_value": "N/A",
+                    "cash_value": "N/A", 
+                    "api_connected": False,
+                    "error": f"Orders API not available (Status: {response.status_code}).",
+                    "symbols": symbols,
+                    "stock_data": stock_data
+                })
+    except Exception as e:
+        # Connection error - no data available
+        stock_data = await get_stock_data(symbols)
+        return templates.TemplateResponse("dashboard.html", {
+            "request": request,
+            "username": current_user,
+            "account_value": "N/A",
+            "cash_value": "N/A",
+            "api_connected": False,
+            "error": f"Orders API unavailable. (Error: {str(e)})",
+            "symbols": symbols,
+            "stock_data": stock_data
+        })
+
+# API routes for symbol management
+@app.post("/api/add-symbol")
+async def add_symbol(request: Request, symbol: str = Form(...), current_user: str = Depends(get_current_user)):
+    """Add a symbol to the user's watchlist"""
+    symbol = symbol.upper().strip()
+    if not symbol:
+        raise HTTPException(status_code=400, detail="Symbol cannot be empty")
+    
+    symbols = request.session.get("symbols", []).copy()
+    if symbol not in symbols:
+        symbols.append(symbol)
+        request.session["symbols"] = symbols
+        request.session.update()
+    
+    return RedirectResponse(url="/dashboard", status_code=302)
+
+@app.post("/api/remove-symbol")
+async def remove_symbol(request: Request, symbol: str = Form(...), current_user: str = Depends(get_current_user)):
+    """Remove a symbol from the user's watchlist"""
+    symbol = symbol.upper().strip()
+    symbols = request.session.get("symbols", []).copy()
+    if symbol in symbols:
+        symbols.remove(symbol)
+        request.session["symbols"] = symbols
+        request.session.update()
+    
+    return RedirectResponse(url="/dashboard", status_code=302)
+
+@app.get("/api/stocks")
+async def get_stocks_api(request: Request, current_user: str = Depends(get_current_user)):
+    """Get stock data for user's tracked symbols"""
+    symbols = request.session.get("symbols", [])
+    stock_data = await get_stock_data(symbols)
+    return JSONResponse(content=stock_data)
+
+@app.get("/health")
+async def health_check():
+    return {"status": "healthy", "message": "Boursa UI is running"}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=3000)

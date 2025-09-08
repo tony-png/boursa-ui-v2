@@ -1,7 +1,7 @@
 # Boursa UI v2 - Stock Trading Application
 
 ## Project Overview
-Custom stock trading application frontend that consumes EXTERNAL APIs for real-time market data and order management via Interactive Brokers TWS.
+Custom stock trading application frontend that consumes EXTERNAL APIs for real-time market data and order management via the endpoints listed below.
 
 ## Quick Start
 ```bash
@@ -16,8 +16,7 @@ curl http://localhost:8000/stock/AAPL
 ## Architecture
 - **Frontend**: This FastAPI application (port 3000)
 - **Data API**: External TWS Stock Data API (port 8000)
-- **Orders API**: External TWS Orders API v2 (port 8000)
-- **Backend**: Interactive Brokers TWS (port 7497/7496)
+- **Orders API**: External TWS Orders API v2 (port 8001)
 
 ## External API Integration
 
@@ -26,7 +25,7 @@ curl http://localhost:8000/stock/AAPL
 - `GET /stocks?symbols=AAPL,MSFT` - Multiple stocks (max 20)
 - `GET /health` - Connection status
 
-### Order Management (localhost:8000)
+### Order Management (localhost:8001)
 - `GET /api/v1/orders/all` - All orders
 - `POST /api/v1/orders` - Create order
 - `PUT /api/v1/orders/{order_id}` - Modify order
@@ -34,7 +33,7 @@ curl http://localhost:8000/stock/AAPL
 - `GET /api/v1/positions` - Current positions
 - `GET /api/v1/account` - Account summary
 
-### Emergency Controls
+### Emergency Controls (Orders API)
 - `POST /emergency/breaker/trigger` - Stop all new orders
 - `GET /rate-limits/status` - Rate limit monitoring
 
@@ -53,13 +52,10 @@ uv run ruff format
 
 ## Prerequisites
 - External TWS APIs running on localhost:8000
-- TWS/IB Gateway running on localhost:7497 (paper) or localhost:7496 (live)
-- Valid IB account with market data subscriptions
 
 ## Configuration
 - Frontend port: 3000
 - External APIs: localhost:8000
-- TWS connection: localhost:7497 (paper) / 7496 (live)
 - Max symbols per request: 20
 
 ## Important Notes
@@ -67,3 +63,5 @@ uv run ruff format
 - Always verify external API health before trading operations
 - Emergency breaker system provides trading safety controls
 - All market data and orders are real-time via TWS integration
+- Always write failing test first. Follow good TDD development processes.
+- Follow proper FastAPI project structure - avoid one big monolithic file.

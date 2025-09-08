@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Boursa Trading - Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+    <meta http-equiv="refresh" content="30">
+</head>
+<body>
+    <div class="dashboard-container">
+        <header class="dashboard-header">
+            <h1>Boursa Trading Dashboard</h1>
+            <div class="user-info">
+                <span>Welcome, {{ username }}</span>
+                <a href="/logout" class="logout-button">Logout</a>
+            </div>
+        </header>
+        
+        <main class="dashboard-main">
+            <div class="account-summary">
+                <h2>Account Summary</h2>
+                
+                <div class="account-cards">
+                    <div class="account-card">
+                        <h3>Net Liquidation Value</h3>
+                        <div class="account-value">
+                            {% if account_value != "Error" and account_value != "Unavailable" %}
+                                ${{ "{:,.2f}".format(account_value|float) if account_value != "N/A" else "N/A" }}
+                            {% else %}
+                                {{ account_value }}
+                            {% endif %}
+                        </div>
+                    </div>
+                    
+                    <div class="account-card">
+                        <h3>Total Cash Value</h3>
+                        <div class="account-value">
+                            {% if cash_value != "Error" and cash_value != "Unavailable" %}
+                                ${{ "{:,.2f}".format(cash_value|float) if cash_value != "N/A" else "N/A" }}
+                            {% else %}
+                                {{ cash_value }}
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="status-indicator">
+                    {% if api_connected %}
+                        <div class="status-connected">
+                            <span class="status-dot"></span>
+                            API Connected
+                        </div>
+                    {% else %}
+                        <div class="status-disconnected">
+                            <span class="status-dot"></span>
+                            API Disconnected
+                        </div>
+                    {% endif %}
+                </div>
+                
+                {% if error %}
+                <div class="error-message">
+                    <strong>Error:</strong> {{ error }}
+                </div>
+                {% endif %}
+            </div>
+            
+            <!-- Stock Tracking Section -->
+            <div class="stock-tracking">
+                <h2>Stock Tracker</h2>
+                
+                <!-- Add Symbol Form -->
+                <form action="/api/add-symbol" method="post" class="add-symbol-form">
+                    <input type="text" name="symbol" placeholder="Enter stock symbol (e.g., AAPL)" maxlength="10" required>
+                    <button type="submit" class="add-button">Add Symbol</button>
+                </form>
+                
+                <!-- Stock Grid -->
+                {% if stock_data %}
+                <div class="stock-grid">
+                    {% for stock in stock_data %}
+                    {% if stock.symbol is defined and stock.price is defined %}
+                    <div class="stock-card">
+                        <div class="stock-header">
+                            <h3>{{ stock.symbol }}</h3>
+                            <form action="/api/remove-symbol" method="post" class="remove-form">
+                                <input type="hidden" name="symbol" value="{{ stock.symbol }}">
+                                <button type="submit" class="remove-button">×</button>
+                            </form>
+                        </div>
+                        <div class="stock-price">${{ "%.2f"|format(stock.price|default(0.0)) }}</div>
+                        <div class="stock-change {% if stock.change|default(0.0) >= 0 %}positive{% else %}negative{% endif %}">
+                            {% if stock.change|default(0.0) >= 0 %}+{% endif %}${{ "%.2f"|format(stock.change|default(0.0)) }} ({{ "%.2f"|format(stock.change_percent|default(0.0)) }}%)
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="no-stocks">
+                    <p>No stocks are currently being tracked. Add some symbols above to get started!</p>
+                </div>
+                {% endif %}
+            </div>
+            
+            <div class="refresh-info">
+                <p><small>Page automatically refreshes every 30 seconds</small></p>
+                <button onclick="window.location.reload();" class="refresh-button">Refresh Now</button>
+            </div>
+        </main>
+    </div>
+</body>
+</html>
