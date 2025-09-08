@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Boursa Trading - Dashboard</title>
     <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
-    <meta http-equiv="refresh" content="30">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 <body>
-    <div class="dashboard-container">
+    <div class="dashboard-container" x-data="dashboardData()" x-init="init()">
         <header class="dashboard-header">
             <h1>Boursa Trading Dashboard</h1>
             <div class="user-info">
@@ -24,46 +24,25 @@
                 <div class="account-cards">
                     <div class="account-card">
                         <h3>Net Liquidation Value</h3>
-                        <div class="account-value">
-                            {% if account_value != "Error" and account_value != "Unavailable" %}
-                                ${{ "{:,.2f}".format(account_value|float) if account_value != "N/A" else "N/A" }}
-                            {% else %}
-                                {{ account_value }}
-                            {% endif %}
-                        </div>
+                        <div class="account-value" x-text="formatAccountValue(data.account_value)"></div>
                     </div>
                     
                     <div class="account-card">
                         <h3>Total Cash Value</h3>
-                        <div class="account-value">
-                            {% if cash_value != "Error" and cash_value != "Unavailable" %}
-                                ${{ "{:,.2f}".format(cash_value|float) if cash_value != "N/A" else "N/A" }}
-                            {% else %}
-                                {{ cash_value }}
-                            {% endif %}
-                        </div>
+                        <div class="account-value" x-text="formatAccountValue(data.cash_value)"></div>
                     </div>
                 </div>
                 
                 <div class="status-indicator">
-                    {% if api_connected %}
-                        <div class="status-connected">
-                            <span class="status-dot"></span>
-                            API Connected
-                        </div>
-                    {% else %}
-                        <div class="status-disconnected">
-                            <span class="status-dot"></span>
-                            API Disconnected
-                        </div>
-                    {% endif %}
+                    <div :class="data.api_connected ? 'status-connected' : 'status-disconnected'">
+                        <span class="status-dot"></span>
+                        <span x-text="data.api_connected ? 'API Connected' : 'API Disconnected'"></span>
+                    </div>
                 </div>
                 
-                {% if error %}
-                <div class="error-message">
-                    <strong>Error:</strong> {{ error }}
+                <div x-show="data.error" class="error-message">
+                    <strong>Error:</strong> <span x-text="data.error"></span>
                 </div>
-                {% endif %}
             </div>
             
             <!-- Stock Tracking Section -->
@@ -77,31 +56,27 @@
                 </form>
                 
                 <!-- Stock Grid -->
-                {% if stock_data %}
-                <div class="stock-grid">
-                    {% for stock in stock_data %}
-                    {% if stock.symbol is defined and stock.price is defined %}
-                    <div class="stock-card">
-                        <div class="stock-header">
-                            <h3>{{ stock.symbol }}</h3>
-                            <form action="/api/remove-symbol" method="post" class="remove-form">
-                                <input type="hidden" name="symbol" value="{{ stock.symbol }}">
-                                <button type="submit" class="remove-button">×</button>
-                            </form>
+                <div x-show="data.stock_data && data.stock_data.length > 0" class="stock-grid">
+                    <template x-for="stock in data.stock_data" :key="stock.symbol">
+                        <div class="stock-card">
+                            <div class="stock-header">
+                                <h3 x-text="stock.symbol"></h3>
+                                <form action="/api/remove-symbol" method="post" class="remove-form">
+                                    <input type="hidden" name="symbol" :value="stock.symbol">
+                                    <button type="submit" class="remove-button">×</button>
+                                </form>
+                            </div>
+                            <div class="stock-price" x-text="'$' + (stock.price || 0).toFixed(2)"></div>
+                            <div class="stock-change" :class="(stock.change || 0) >= 0 ? 'positive' : 'negative'">
+                                <span x-text="((stock.change || 0) >= 0 ? '+' : '') + '$' + (stock.change || 0).toFixed(2) + ' (' + (stock.change_percent || 0).toFixed(2) + '%)'">
+                                </span>
+                            </div>
                         </div>
-                        <div class="stock-price">${{ "%.2f"|format(stock.price|default(0.0)) }}</div>
-                        <div class="stock-change {% if stock.change|default(0.0) >= 0 %}positive{% else %}negative{% endif %}">
-                            {% if stock.change|default(0.0) >= 0 %}+{% endif %}${{ "%.2f"|format(stock.change|default(0.0)) }} ({{ "%.2f"|format(stock.change_percent|default(0.0)) }}%)
-                        </div>
-                    </div>
-                    {% endif %}
-                    {% endfor %}
+                    </template>
                 </div>
-                {% else %}
-                <div class="no-stocks">
+                <div x-show="!data.stock_data || data.stock_data.length === 0" class="no-stocks">
                     <p>No stocks are currently being tracked. Add some symbols above to get started!</p>
                 </div>
-                {% endif %}
             </div>
             
             <!-- Price Alerts Section -->
@@ -123,85 +98,144 @@
                 </form>
                 
                 <!-- Alerts List -->
-                {% if alerts %}
-                <div class="alerts-container">
+                <div x-show="data.alerts && data.alerts.length > 0" class="alerts-container">
                     <h3>Your Alerts</h3>
                     <div class="alerts-grid">
-                        {% for alert in alerts %}
-                        <div class="alert-card {% if not alert.active %}inactive{% elif alert.triggered_at %}triggered{% endif %}">
-                            <div class="alert-header">
-                                <h4>{{ alert.symbol }}</h4>
-                                <div class="alert-actions">
-                                    {% if alert.triggered_at %}
-                                    <form action="/api/alerts/{{ alert.id }}/reset" method="post" style="display: inline;">
-                                        <button type="submit" class="reset-button" title="Reset Alert">↻</button>
-                                    </form>
-                                    {% else %}
-                                    <form action="/api/alerts/{{ alert.id }}/toggle" method="post" style="display: inline;">
-                                        <button type="submit" class="toggle-button" title="{% if alert.active %}Disable{% else %}Enable{% endif %}">
-                                            {% if alert.active %}⏸{% else %}▶{% endif %}
-                                        </button>
-                                    </form>
-                                    {% endif %}
-                                    <button onclick="deleteAlert({{ alert.id }})" class="delete-button" title="Delete Alert">×</button>
+                        <template x-for="alert in data.alerts" :key="alert.id">
+                            <div class="alert-card" :class="!alert.active ? 'inactive' : (alert.triggered_at ? 'triggered' : '')">
+                                <div class="alert-header">
+                                    <h4 x-text="alert.symbol"></h4>
+                                    <div class="alert-actions">
+                                        <template x-if="alert.triggered_at">
+                                            <form :action="'/api/alerts/' + alert.id + '/reset'" method="post" style="display: inline;">
+                                                <button type="submit" class="reset-button" title="Reset Alert">↻</button>
+                                            </form>
+                                        </template>
+                                        <template x-if="!alert.triggered_at">
+                                            <form :action="'/api/alerts/' + alert.id + '/toggle'" method="post" style="display: inline;">
+                                                <button type="submit" class="toggle-button" :title="alert.active ? 'Disable' : 'Enable'">
+                                                    <span x-text="alert.active ? '⏸' : '▶'"></span>
+                                                </button>
+                                            </form>
+                                        </template>
+                                        <button @click="deleteAlert(alert.id)" class="delete-button" title="Delete Alert">×</button>
+                                    </div>
+                                </div>
+                                <div class="alert-details">
+                                    <div class="alert-condition">
+                                        When price goes <strong x-text="alert.condition"></strong> 
+                                        <strong x-text="'$' + alert.target_price.toFixed(2)"></strong>
+                                    </div>
+                                    <template x-if="alert.triggered_at">
+                                        <div class="alert-status triggered">
+                                            <span x-text="'Triggered on ' + alert.triggered_at.substring(0, 10) + ' (' + alert.trigger_count + ' times)'"></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="!alert.triggered_at && alert.active">
+                                        <div class="alert-status active">Active</div>
+                                    </template>
+                                    <template x-if="!alert.triggered_at && !alert.active">
+                                        <div class="alert-status inactive">Inactive</div>
+                                    </template>
+                                    <div class="alert-created">
+                                        <span x-text="'Created: ' + alert.created_at.substring(0, 10)"></span>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="alert-details">
-                                <div class="alert-condition">
-                                    When price goes <strong>{{ alert.condition }}</strong> 
-                                    <strong>${{ "%.2f"|format(alert.target_price) }}</strong>
-                                </div>
-                                {% if alert.triggered_at %}
-                                <div class="alert-status triggered">
-                                    Triggered on {{ alert.triggered_at[:10] }} ({{ alert.trigger_count }} times)
-                                </div>
-                                {% elif alert.active %}
-                                <div class="alert-status active">Active</div>
-                                {% else %}
-                                <div class="alert-status inactive">Inactive</div>
-                                {% endif %}
-                                <div class="alert-created">
-                                    Created: {{ alert.created_at[:10] }}
-                                </div>
-                            </div>
-                        </div>
-                        {% endfor %}
+                        </template>
                     </div>
                 </div>
-                {% else %}
-                <div class="no-alerts">
+                <div x-show="!data.alerts || data.alerts.length === 0" class="no-alerts">
                     <p>No price alerts set. Create one above to get notified when stocks hit your target prices!</p>
                 </div>
-                {% endif %}
             </div>
             
             <div class="refresh-info">
-                <p><small>Page automatically refreshes every 30 seconds</small></p>
-                <button onclick="window.location.reload();" class="refresh-button">Refresh Now</button>
+                <p><small>Data automatically updates every 15 seconds</small></p>
+                <p x-show="data.last_updated"><small>Last updated: <span x-text="formatLastUpdated(data.last_updated)"></span></small></p>
+                <button @click="fetchData()" class="refresh-button" :disabled="loading">  
+                    <span x-show="!loading">Refresh Now</span>
+                    <span x-show="loading">Updating...</span>
+                </button>
             </div>
         </main>
     </div>
     
     
     <script>
-        // Delete alert function
-        async function deleteAlert(alertId) {
-            if (confirm('Are you sure you want to delete this alert?')) {
-                try {
-                    const response = await fetch(`/api/alerts/${alertId}`, {
-                        method: 'DELETE',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        }
-                    });
+        function dashboardData() {
+            return {
+                data: {
+                    account_value: "{{ account_value }}",
+                    cash_value: "{{ cash_value }}",
+                    api_connected: {{ api_connected|lower }},
+                    error: {% if error %}"{{ error }}"{% else %}null{% endif %},
+                    stock_data: {{ stock_data|tojson|safe }},
+                    alerts: {{ alerts|tojson|safe }},
+                    last_updated: null
+                },
+                loading: false,
+                
+                init() {
+                    // Start periodic updates
+                    setInterval(() => this.fetchData(), 15000);
+                },
+                
+                async fetchData() {
+                    if (this.loading) return;
                     
-                    if (response.ok) {
-                        location.reload();
-                    } else {
-                        alert('Failed to delete alert. Please try again.');
+                    this.loading = true;
+                    try {
+                        const response = await fetch('/api/dashboard-data');
+                        if (response.ok) {
+                            this.data = await response.json();
+                        }
+                    } catch (error) {
+                        console.error('Error fetching dashboard data:', error);
+                    } finally {
+                        this.loading = false;
                     }
-                } catch (error) {
-                    alert('Error deleting alert: ' + error.message);
+                },
+                
+                formatAccountValue(value) {
+                    if (value === "Error" || value === "Unavailable" || value === "N/A") {
+                        return value;
+                    }
+                    
+                    try {
+                        const num = parseFloat(value);
+                        if (isNaN(num)) return value;
+                        return '$' + num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    } catch (e) {
+                        return value;
+                    }
+                },
+                
+                formatLastUpdated(timestamp) {
+                    if (!timestamp) return '';
+                    const date = new Date(timestamp);
+                    return date.toLocaleTimeString();
+                },
+                
+                async deleteAlert(alertId) {
+                    if (confirm('Are you sure you want to delete this alert?')) {
+                        try {
+                            const response = await fetch(`/api/alerts/${alertId}`, {
+                                method: 'DELETE',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                }
+                            });
+                            
+                            if (response.ok) {
+                                await this.fetchData(); // Refresh data instead of page reload
+                            } else {
+                                alert('Failed to delete alert. Please try again.');
+                            }
+                        } catch (error) {
+                            alert('Error deleting alert: ' + error.message);
+                        }
+                    }
                 }
             }
         }

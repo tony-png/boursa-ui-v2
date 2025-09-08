@@ -247,6 +247,50 @@ async def get_stocks_api(request: Request, current_user: str = Depends(get_curre
     stock_data = await get_stock_data(symbols)
     return JSONResponse(content=stock_data)
 
+@app.get("/api/dashboard-data")
+async def get_dashboard_data(request: Request, current_user: str = Depends(get_current_user)):
+    """Get all dashboard data as JSON"""
+    symbols = request.session.get("symbols", [])
+    
+    try:
+        # Fetch account data from external API
+        async with httpx.AsyncClient() as client:
+            response = await client.get(f"{EXTERNAL_API_BASE}/api/v1/account")
+            if response.status_code == 200:
+                account_data = response.json()
+                account_values = account_data.get("account_values", {})
+                
+                net_liquidation = account_values.get("NetLiquidation", {}).get("value", "N/A")
+                total_cash = account_values.get("TotalCashValue", {}).get("value", "N/A")
+                api_connected = True
+                error = None
+            else:
+                net_liquidation = "N/A"
+                total_cash = "N/A"
+                api_connected = False
+                error = f"Orders API not available (Status: {response.status_code})."
+    except Exception as e:
+        net_liquidation = "N/A"
+        total_cash = "N/A"
+        api_connected = False
+        error = f"Orders API unavailable. (Error: {str(e)})"
+    
+    # Fetch stock data
+    stock_data = await get_stock_data(symbols)
+    
+    # Fetch alerts
+    alerts = get_user_alerts(current_user)
+    
+    return JSONResponse(content={
+        "account_value": net_liquidation,
+        "cash_value": total_cash,
+        "api_connected": api_connected,
+        "error": error,
+        "stock_data": stock_data,
+        "alerts": alerts,
+        "last_updated": __import__('datetime').datetime.now().isoformat()
+    })
+
 # Price Alerts API endpoints
 @app.post("/api/alerts")
 async def create_price_alert(
