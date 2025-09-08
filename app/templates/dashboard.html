@@ -104,11 +104,107 @@
                 {% endif %}
             </div>
             
+            <!-- Price Alerts Section -->
+            <div class="price-alerts">
+                <h2>Price Alerts</h2>
+                
+                <!-- Create Alert Form -->
+                <form action="/api/alerts" method="post" class="create-alert-form">
+                    <div class="alert-form-row">
+                        <input type="text" name="symbol" placeholder="Symbol (e.g., AAPL)" maxlength="10" required>
+                        <input type="number" name="target_price" placeholder="Target Price" step="0.01" min="0.01" required>
+                        <select name="condition" required>
+                            <option value="">Select Condition</option>
+                            <option value="above">Above</option>
+                            <option value="below">Below</option>
+                        </select>
+                        <button type="submit" class="create-alert-button">Create Alert</button>
+                    </div>
+                </form>
+                
+                <!-- Alerts List -->
+                {% if alerts %}
+                <div class="alerts-container">
+                    <h3>Your Alerts</h3>
+                    <div class="alerts-grid">
+                        {% for alert in alerts %}
+                        <div class="alert-card {% if not alert.active %}inactive{% elif alert.triggered_at %}triggered{% endif %}">
+                            <div class="alert-header">
+                                <h4>{{ alert.symbol }}</h4>
+                                <div class="alert-actions">
+                                    {% if alert.triggered_at %}
+                                    <form action="/api/alerts/{{ alert.id }}/reset" method="post" style="display: inline;">
+                                        <button type="submit" class="reset-button" title="Reset Alert">↻</button>
+                                    </form>
+                                    {% else %}
+                                    <form action="/api/alerts/{{ alert.id }}/toggle" method="post" style="display: inline;">
+                                        <button type="submit" class="toggle-button" title="{% if alert.active %}Disable{% else %}Enable{% endif %}">
+                                            {% if alert.active %}⏸{% else %}▶{% endif %}
+                                        </button>
+                                    </form>
+                                    {% endif %}
+                                    <button onclick="deleteAlert({{ alert.id }})" class="delete-button" title="Delete Alert">×</button>
+                                </div>
+                            </div>
+                            <div class="alert-details">
+                                <div class="alert-condition">
+                                    When price goes <strong>{{ alert.condition }}</strong> 
+                                    <strong>${{ "%.2f"|format(alert.target_price) }}</strong>
+                                </div>
+                                {% if alert.triggered_at %}
+                                <div class="alert-status triggered">
+                                    Triggered on {{ alert.triggered_at[:10] }} ({{ alert.trigger_count }} times)
+                                </div>
+                                {% elif alert.active %}
+                                <div class="alert-status active">Active</div>
+                                {% else %}
+                                <div class="alert-status inactive">Inactive</div>
+                                {% endif %}
+                                <div class="alert-created">
+                                    Created: {{ alert.created_at[:10] }}
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% else %}
+                <div class="no-alerts">
+                    <p>No price alerts set. Create one above to get notified when stocks hit your target prices!</p>
+                </div>
+                {% endif %}
+            </div>
+            
             <div class="refresh-info">
                 <p><small>Page automatically refreshes every 30 seconds</small></p>
                 <button onclick="window.location.reload();" class="refresh-button">Refresh Now</button>
             </div>
         </main>
     </div>
+    
+    
+    <script>
+        // Delete alert function
+        async function deleteAlert(alertId) {
+            if (confirm('Are you sure you want to delete this alert?')) {
+                try {
+                    const response = await fetch(`/api/alerts/${alertId}`, {
+                        method: 'DELETE',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    });
+                    
+                    if (response.ok) {
+                        location.reload();
+                    } else {
+                        alert('Failed to delete alert. Please try again.');
+                    }
+                } catch (error) {
+                    alert('Error deleting alert: ' + error.message);
+                }
+            }
+        }
+    </script>
 </body>
 </html>

@@ -6,8 +6,20 @@ from starlette.middleware.sessions import SessionMiddleware
 import httpx
 import os
 from typing import List, Optional
+from contextlib import asynccontextmanager
+from app.database import init_db, create_alert, get_user_alerts, toggle_alert, delete_alert, reset_triggered_alert
+from app.price_monitor import start_price_monitoring, stop_price_monitoring
 
-app = FastAPI(title="Boursa Trading UI")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    init_db()
+    start_price_monitoring()
+    yield
+    # Shutdown
+    stop_price_monitoring()
+
+app = FastAPI(title="Boursa Trading UI", lifespan=lifespan)
 
 # Add session middleware for authentication
 app.add_middleware(SessionMiddleware, secret_key="your-secret-key-change-in-production")
@@ -155,6 +167,9 @@ async def dashboard(request: Request, current_user: str = Depends(get_current_us
                 
                 # Fetch stock data for tracked symbols
                 stock_data = await get_stock_data(symbols)
+                
+                # Fetch user's alerts
+                alerts = get_user_alerts(current_user)
                     
                 return templates.TemplateResponse("dashboard.html", {
                     "request": request,
@@ -163,11 +178,13 @@ async def dashboard(request: Request, current_user: str = Depends(get_current_us
                     "cash_value": total_cash,
                     "api_connected": True,
                     "symbols": symbols,
-                    "stock_data": stock_data
+                    "stock_data": stock_data,
+                    "alerts": alerts
                 })
             else:
                 # API error - no data available
                 stock_data = await get_stock_data(symbols)
+                alerts = get_user_alerts(current_user)
                 return templates.TemplateResponse("dashboard.html", {
                     "request": request,
                     "username": current_user,
@@ -176,11 +193,13 @@ async def dashboard(request: Request, current_user: str = Depends(get_current_us
                     "api_connected": False,
                     "error": f"Orders API not available (Status: {response.status_code}).",
                     "symbols": symbols,
-                    "stock_data": stock_data
+                    "stock_data": stock_data,
+                    "alerts": alerts
                 })
     except Exception as e:
         # Connection error - no data available
         stock_data = await get_stock_data(symbols)
+        alerts = get_user_alerts(current_user)
         return templates.TemplateResponse("dashboard.html", {
             "request": request,
             "username": current_user,
@@ -189,7 +208,8 @@ async def dashboard(request: Request, current_user: str = Depends(get_current_us
             "api_connected": False,
             "error": f"Orders API unavailable. (Error: {str(e)})",
             "symbols": symbols,
-            "stock_data": stock_data
+            "stock_data": stock_data,
+            "alerts": alerts
         })
 
 # API routes for symbol management
@@ -226,6 +246,92 @@ async def get_stocks_api(request: Request, current_user: str = Depends(get_curre
     symbols = request.session.get("symbols", [])
     stock_data = await get_stock_data(symbols)
     return JSONResponse(content=stock_data)
+
+# Price Alerts API endpoints
+@app.post("/api/alerts")
+async def create_price_alert(
+    request: Request, 
+    symbol: str = Form(...),
+    target_price: float = Form(...),
+    condition: str = Form(...),
+    current_user: str = Depends(get_current_user)
+):
+    """Create a new price alert"""
+    # Validate inputs
+    if not symbol or not symbol.strip():
+        raise HTTPException(status_code=400, detail="Symbol is required")
+    
+    symbol = symbol.strip().upper()
+    
+    if target_price <= 0:
+        raise HTTPException(status_code=400, detail="Target price must be greater than 0")
+    
+    if condition not in ["above", "below"]:
+        raise HTTPException(status_code=400, detail="Condition must be 'above' or 'below'")
+    
+    try:
+        alert_id = create_alert(current_user, symbol, target_price, condition)
+        return RedirectResponse(url="/dashboard", status_code=302)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to create alert: {str(e)}")
+
+@app.get("/api/alerts")
+async def get_alerts_api(request: Request, current_user: str = Depends(get_current_user)):
+    """Get all alerts for the current user"""
+    try:
+        alerts = get_user_alerts(current_user)
+        return JSONResponse(content={"success": True, "alerts": alerts})
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get alerts: {str(e)}")
+
+
+@app.post("/api/alerts/{alert_id}/toggle")
+async def toggle_alert_api(
+    alert_id: int, 
+    request: Request, 
+    current_user: str = Depends(get_current_user)
+):
+    """Toggle alert active status"""
+    try:
+        success = toggle_alert(alert_id, current_user)
+        if success:
+            return RedirectResponse(url="/dashboard", status_code=302)
+        else:
+            raise HTTPException(status_code=404, detail="Alert not found")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to toggle alert: {str(e)}")
+
+@app.delete("/api/alerts/{alert_id}")
+async def delete_alert_api(
+    alert_id: int, 
+    request: Request, 
+    current_user: str = Depends(get_current_user)
+):
+    """Delete an alert"""
+    try:
+        success = delete_alert(alert_id, current_user)
+        if success:
+            return JSONResponse(content={"success": True})
+        else:
+            raise HTTPException(status_code=404, detail="Alert not found")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to delete alert: {str(e)}")
+
+@app.post("/api/alerts/{alert_id}/reset")
+async def reset_alert_api(
+    alert_id: int,
+    request: Request,
+    current_user: str = Depends(get_current_user)
+):
+    """Reset a triggered alert to active"""
+    try:
+        success = reset_triggered_alert(alert_id, current_user)
+        if success:
+            return RedirectResponse(url="/dashboard", status_code=302)
+        else:
+            raise HTTPException(status_code=404, detail="Alert not found")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to reset alert: {str(e)}")
 
 @app.get("/health")
 async def health_check():
