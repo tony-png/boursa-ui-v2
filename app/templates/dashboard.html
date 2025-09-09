@@ -67,9 +67,9 @@
                                 </form>
                             </div>
                             <div class="stock-price" x-text="'$' + (stock.price || 0).toFixed(2)"></div>
-                            <div class="stock-change" :class="(stock.change || 0) >= 0 ? 'positive' : 'negative'">
-                                <span x-text="((stock.change || 0) >= 0 ? '+' : '') + '$' + (stock.change || 0).toFixed(2) + ' (' + (stock.change_percent || 0).toFixed(2) + '%)'">
-                                </span>
+                            <div class="bid-ask-prices">
+                                <span class="bid-price">Bid: $<span x-text="(stock.bid || 0).toFixed(2)"></span></span>
+                                <span class="ask-price">Ask: $<span x-text="(stock.ask || 0).toFixed(2)"></span></span>
                             </div>
                         </div>
                     </template>

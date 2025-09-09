@@ -374,17 +374,16 @@ body {
     margin-bottom: 8px;
 }
 
-.stock-change {
-    font-size: 1rem;
+.bid-ask-prices {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    color: #666;
+    margin-top: 4px;
+}
+
+.bid-price, .ask-price {
     font-weight: 500;
-}
-
-.stock-change.positive {
-    color: #28a745;
-}
-
-.stock-change.negative {
-    color: #dc3545;
 }
 
 

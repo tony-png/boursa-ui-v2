@@ -59,9 +59,9 @@ async def get_stock_data(symbols: List[str]) -> List[dict]:
                                 # Map the API fields to our expected format
                                 mapped_stock = {
                                     "symbol": stock_info.get("symbol", symbol),
-                                    "price": stock_info.get("last_price", 0.0),  # Map last_price to price
-                                    "change": 0.0,  # API doesn't provide this, set to 0
-                                    "change_percent": 0.0  # API doesn't provide this, set to 0
+                                    "price": stock_info.get("market_price", stock_info.get("last_price", 0.0)),  # Use mid price (market_price)
+                                    "bid": stock_info.get("bid", 0.0),
+                                    "ask": stock_info.get("ask", 0.0)
                                 }
                                 stock_list.append(mapped_stock)
                     
@@ -99,8 +99,8 @@ def validate_stock_data(stock_list: List[dict]) -> List[dict]:
             validated_stock = {
                 "symbol": stock.get("symbol", "UNKNOWN"),
                 "price": float(stock.get("price", 0.0)),
-                "change": float(stock.get("change", 0.0)),
-                "change_percent": float(stock.get("change_percent", 0.0))
+                "bid": float(stock.get("bid", 0.0)),
+                "ask": float(stock.get("ask", 0.0))
             }
             validated_stocks.append(validated_stock)
     
