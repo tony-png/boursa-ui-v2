@@ -18,30 +18,208 @@
         </header>
         
         <main class="dashboard-main">
-            <div class="account-summary">
-                <h2>Account Summary</h2>
-                
-                <div class="account-cards">
-                    <div class="account-card">
-                        <h3>Net Liquidation Value</h3>
-                        <div class="account-value" x-text="formatAccountValue(data.account_value)"></div>
+            <div class="account-summary-bar">
+                <div class="account-info">
+                    <div class="account-item">
+                        <span class="account-label">Account Value:</span>
+                        <span class="account-value-compact" x-text="formatAccountValue(data.account_value)"></span>
                     </div>
-                    
-                    <div class="account-card">
-                        <h3>Total Cash Value</h3>
-                        <div class="account-value" x-text="formatAccountValue(data.cash_value)"></div>
+                    <div class="account-item">
+                        <span class="account-label">Cash:</span>
+                        <span class="cash-value-compact" x-text="formatAccountValue(data.cash_value)"></span>
+                    </div>
+                    <div class="account-item">
+                        <span class="account-label">Buying Power:</span>
+                        <span class="buying-power-compact" x-text="formatAccountValue(data.buying_power)"></span>
                     </div>
                 </div>
                 
-                <div class="status-indicator">
+                <div class="status-and-controls">
                     <div :class="data.api_connected ? 'status-connected' : 'status-disconnected'">
                         <span class="status-dot"></span>
-                        <span x-text="data.api_connected ? 'API Connected' : 'API Disconnected'"></span>
+                        <span x-text="data.api_connected ? 'Connected' : 'Disconnected'"></span>
                     </div>
+                    <button @click="fetchData()" class="refresh-button-compact" :disabled="loading">  
+                        <span x-show="!loading">↻</span>
+                        <span x-show="loading">⟳</span>
+                    </button>
                 </div>
                 
-                <div x-show="data.error" class="error-message">
+                <div x-show="data.error" class="error-message-compact">
                     <strong>Error:</strong> <span x-text="data.error"></span>
+                </div>
+            </div>
+            
+            <!-- Order Placement Section -->
+            <div class="order-placement">
+                <h2>Place Order</h2>
+                
+                <form action="/api/orders" method="post" class="order-form" @submit="handleOrderSubmit($event)">
+                    <!-- Contract Details -->
+                    <div class="form-section">
+                        <h3>Contract Details</h3>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="symbol">Symbol *</label>
+                                <input type="text" name="symbol" id="symbol" placeholder="e.g. AAPL" maxlength="10" required @input="validateForm()">
+                            </div>
+                            <div class="form-group">
+                                <label for="sec_type">Security Type</label>
+                                <select name="sec_type" id="sec_type">
+                                    <option value="STK" selected>Stock (STK)</option>
+                                    <option value="OPT">Option (OPT)</option>
+                                    <option value="FUT">Future (FUT)</option>
+                                    <option value="CASH">Forex (CASH)</option>
+                                    <option value="IND">Index (IND)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="exchange">Exchange</label>
+                                <select name="exchange" id="exchange">
+                                    <option value="SMART" selected>SMART</option>
+                                    <option value="NYSE">NYSE</option>
+                                    <option value="NASDAQ">NASDAQ</option>
+                                    <option value="AMEX">AMEX</option>
+                                    <option value="CBOE">CBOE</option>
+                                    <option value="OVERNIGHT">OVERNIGHT</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="currency">Currency</label>
+                                <select name="currency" id="currency">
+                                    <option value="USD" selected>USD</option>
+                                    <option value="EUR">EUR</option>
+                                    <option value="GBP">GBP</option>
+                                    <option value="JPY">JPY</option>
+                                    <option value="CAD">CAD</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Order Details -->
+                    <div class="form-section">
+                        <h3>Order Details</h3>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="action">Action *</label>
+                                <select name="action" id="action" required @change="validateForm()">
+                                    <option value="">Select Action</option>
+                                    <option value="BUY">BUY</option>
+                                    <option value="SELL">SELL</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="order_type">Order Type *</label>
+                                <select name="order_type" id="order_type" required @change="handleOrderTypeChange($event)">
+                                    <option value="">Select Type</option>
+                                    <option value="MKT">Market (MKT)</option>
+                                    <option value="LMT">Limit (LMT)</option>
+                                    <option value="STP">Stop (STP)</option>
+                                    <option value="STP LMT">Stop Limit (STP LMT)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="total_quantity">Quantity *</label>
+                                <input type="number" name="total_quantity" id="total_quantity" placeholder="100" min="1" step="1" required @input="validateForm()">
+                            </div>
+                        </div>
+                        
+                        <div class="form-row">
+                            <div class="form-group" x-show="needsLimitPrice">
+                                <label for="limit_price">Limit Price</label>
+                                <input type="number" name="limit_price" id="limit_price" placeholder="150.50" min="0.01" step="0.01" @input="validateForm()">
+                            </div>
+                            <div class="form-group" x-show="needsAuxPrice">
+                                <label for="aux_price">Stop Price</label>
+                                <input type="number" name="aux_price" id="aux_price" placeholder="149.00" min="0.01" step="0.01" @input="validateForm()">
+                            </div>
+                            <div class="form-group">
+                                <label for="time_in_force">Time in Force</label>
+                                <select name="time_in_force" id="time_in_force">
+                                    <option value="DAY" selected>Day (DAY)</option>
+                                    <option value="GTC">Good Till Canceled (GTC)</option>
+                                    <option value="IOC">Immediate or Cancel (IOC)</option>
+                                    <option value="FOK">Fill or Kill (FOK)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Advanced Options -->
+                    <div class="form-section">
+                        <h3>Advanced Options</h3>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="good_after_time">Good After Time</label>
+                                <input type="datetime-local" name="good_after_time" id="good_after_time">
+                                <small>Optional: Order becomes active after this time</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="good_till_date">Good Till Date</label>
+                                <input type="datetime-local" name="good_till_date" id="good_till_date">
+                                <small>Optional: Order expires at this time</small>
+                            </div>
+                        </div>
+                        
+                        <div class="form-row">
+                            <div class="form-group checkbox-group">
+                                <label>
+                                    <input type="checkbox" name="outside_rth" id="outside_rth" value="true">
+                                    Allow Outside Regular Trading Hours
+                                </label>
+                                <small>Allow execution during pre-market and after-hours</small>
+                            </div>
+                            <div class="form-group checkbox-group">
+                                <label>
+                                    <input type="checkbox" name="hidden" id="hidden" value="true">
+                                    Hidden Order
+                                </label>
+                                <small>Hide order from market depth</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Order Summary & Submit -->
+                    <div class="form-section order-summary">
+                        <h3>Order Summary</h3>
+                        <div class="summary-content">
+                            <div class="summary-item">
+                                <span>Action:</span>
+                                <span id="summary-action">-</span>
+                            </div>
+                            <div class="summary-item">
+                                <span>Quantity:</span>
+                                <span id="summary-quantity">-</span>
+                            </div>
+                            <div class="summary-item">
+                                <span>Symbol:</span>
+                                <span id="summary-symbol">-</span>
+                            </div>
+                            <div class="summary-item">
+                                <span>Order Type:</span>
+                                <span id="summary-type">-</span>
+                            </div>
+                            <div class="summary-item" x-show="needsLimitPrice">
+                                <span>Limit Price:</span>
+                                <span id="summary-limit">-</span>
+                            </div>
+                            <div class="summary-item" x-show="needsAuxPrice">
+                                <span>Stop Price:</span>
+                                <span id="summary-stop">-</span>
+                            </div>
+                        </div>
+                        
+                        <div class="form-actions">
+                            <button type="button" class="preview-button" @click="updateOrderSummary()">Preview Order</button>
+                            <button type="submit" class="submit-order-button" :disabled="!isFormValid">Place Order</button>
+                        </div>
+                    </div>
+                </form>
+                
+                <!-- Order Status Messages -->
+                <div x-show="orderMessage" class="order-message" :class="orderMessageType">
+                    <span x-text="orderMessage"></span>
                 </div>
             </div>
             
@@ -149,15 +327,6 @@
                     <p>No price alerts set. Create one above to get notified when stocks hit your target prices!</p>
                 </div>
             </div>
-            
-            <div class="refresh-info">
-                <p><small>Data automatically updates every 15 seconds</small></p>
-                <p x-show="data.last_updated"><small>Last updated: <span x-text="formatLastUpdated(data.last_updated)"></span></small></p>
-                <button @click="fetchData()" class="refresh-button" :disabled="loading">  
-                    <span x-show="!loading">Refresh Now</span>
-                    <span x-show="loading">Updating...</span>
-                </button>
-            </div>
         </main>
     </div>
     
@@ -168,6 +337,7 @@
                 data: {
                     account_value: "{{ account_value }}",
                     cash_value: "{{ cash_value }}",
+                    buying_power: "{{ buying_power }}",
                     api_connected: {{ api_connected|lower }},
                     error: {% if error %}"{{ error }}"{% else %}null{% endif %},
                     stock_data: {{ stock_data|tojson|safe }},
@@ -176,9 +346,19 @@
                 },
                 loading: false,
                 
+                // Order form state
+                needsLimitPrice: false,
+                needsAuxPrice: false,
+                isFormValid: false,
+                orderMessage: '',
+                orderMessageType: 'success',
+                
                 init() {
                     // Start periodic updates
                     setInterval(() => this.fetchData(), 15000);
+                    
+                    // Initialize form validation state
+                    setTimeout(() => this.validateForm(), 100);
                 },
                 
                 async fetchData() {
@@ -235,6 +415,188 @@
                         } catch (error) {
                             alert('Error deleting alert: ' + error.message);
                         }
+                    }
+                },
+                
+                // Order form methods
+                handleOrderTypeChange(event) {
+                    const orderType = event.target.value;
+                    this.needsLimitPrice = orderType === 'LMT' || orderType === 'STP LMT';
+                    this.needsAuxPrice = orderType === 'STP' || orderType === 'STP LMT';
+                    
+                    // Update required attributes
+                    const limitPriceInput = document.getElementById('limit_price');
+                    const auxPriceInput = document.getElementById('aux_price');
+                    
+                    if (limitPriceInput) {
+                        limitPriceInput.required = this.needsLimitPrice;
+                    }
+                    if (auxPriceInput) {
+                        auxPriceInput.required = this.needsAuxPrice;
+                    }
+                    
+                    this.validateForm();
+                },
+                
+                validateForm() {
+                    const form = document.querySelector('.order-form');
+                    if (!form) {
+                        this.isFormValid = false;
+                        return false;
+                    }
+                    
+                    // Check basic required fields
+                    const symbol = document.getElementById('symbol')?.value?.trim();
+                    const action = document.getElementById('action')?.value;
+                    const orderType = document.getElementById('order_type')?.value;
+                    const quantity = document.getElementById('total_quantity')?.value;
+                    
+                    let isValid = symbol && action && orderType && quantity;
+                    
+                    // Check conditional required fields based on order type
+                    if (this.needsLimitPrice) {
+                        const limitPrice = document.getElementById('limit_price')?.value;
+                        if (!limitPrice) {
+                            isValid = false;
+                        }
+                    }
+                    
+                    if (this.needsAuxPrice) {
+                        const auxPrice = document.getElementById('aux_price')?.value;
+                        if (!auxPrice) {
+                            isValid = false;
+                        }
+                    }
+                    
+                    // Debug logging
+                    console.log('Form validation:', {
+                        symbol, action, orderType, quantity,
+                        needsLimitPrice: this.needsLimitPrice,
+                        needsAuxPrice: this.needsAuxPrice,
+                        isValid
+                    });
+                    
+                    this.isFormValid = isValid;
+                    return isValid;
+                },
+                
+                updateOrderSummary() {
+                    const form = document.querySelector('.order-form');
+                    if (!form) return;
+                    
+                    const formData = new FormData(form);
+                    
+                    document.getElementById('summary-action').textContent = formData.get('action') || '-';
+                    document.getElementById('summary-quantity').textContent = formData.get('total_quantity') || '-';
+                    document.getElementById('summary-symbol').textContent = formData.get('symbol') || '-';
+                    document.getElementById('summary-type').textContent = formData.get('order_type') || '-';
+                    
+                    if (this.needsLimitPrice) {
+                        document.getElementById('summary-limit').textContent = 
+                            formData.get('limit_price') ? '$' + formData.get('limit_price') : '-';
+                    }
+                    
+                    if (this.needsAuxPrice) {
+                        document.getElementById('summary-stop').textContent = 
+                            formData.get('aux_price') ? '$' + formData.get('aux_price') : '-';
+                    }
+                },
+                
+                async handleOrderSubmit(event) {
+                    event.preventDefault();
+                    
+                    if (!this.validateForm()) {
+                        this.showOrderMessage('Please fill in all required fields.', 'error');
+                        return;
+                    }
+                    
+                    const form = event.target;
+                    const formData = new FormData(form);
+                    
+                    // Convert FormData to JSON
+                    const orderData = {
+                        contract: {
+                            symbol: formData.get('symbol'),
+                            sec_type: formData.get('sec_type'),
+                            exchange: formData.get('exchange'),
+                            currency: formData.get('currency')
+                        },
+                        action: formData.get('action'),
+                        order_type: formData.get('order_type'),
+                        total_quantity: parseFloat(formData.get('total_quantity')),
+                        time_in_force: formData.get('time_in_force'),
+                        outside_rth: formData.get('outside_rth') === 'true',
+                        hidden: formData.get('hidden') === 'true'
+                    };
+                    
+                    // Add conditional fields
+                    if (formData.get('limit_price')) {
+                        orderData.limit_price = parseFloat(formData.get('limit_price'));
+                    }
+                    
+                    if (formData.get('aux_price')) {
+                        orderData.aux_price = parseFloat(formData.get('aux_price'));
+                    }
+                    
+                    if (formData.get('good_after_time')) {
+                        orderData.good_after_time = formData.get('good_after_time');
+                    }
+                    
+                    if (formData.get('good_till_date')) {
+                        orderData.good_till_date = formData.get('good_till_date');
+                    }
+                    
+                    // Show confirmation for market orders
+                    if (orderData.order_type === 'MKT') {
+                        if (!confirm('Are you sure you want to place a MARKET order? This will execute at the current market price.')) {
+                            return;
+                        }
+                    }
+                    
+                    try {
+                        this.loading = true;
+                        const response = await fetch('/api/orders', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify(orderData)
+                        });
+                        
+                        const result = await response.json();
+                        
+                        if (response.ok) {
+                            this.showOrderMessage(`Order placed successfully! Order ID: ${result.order.order_id}`, 'success');
+                            form.reset();
+                            this.needsLimitPrice = false;
+                            this.needsAuxPrice = false;
+                            this.isFormValid = false;
+                        } else {
+                            const errorMsg = result.detail?.message || result.message || 'Failed to place order';
+                            this.showOrderMessage(`Error: ${errorMsg}`, 'error');
+                            
+                            // Show suggestions if available
+                            if (result.detail?.suggestions) {
+                                const suggestions = result.detail.suggestions.join('\n• ');
+                                this.showOrderMessage(`Error: ${errorMsg}\n\nSuggestions:\n• ${suggestions}`, 'error');
+                            }
+                        }
+                    } catch (error) {
+                        this.showOrderMessage(`Network error: ${error.message}`, 'error');
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                
+                showOrderMessage(message, type) {
+                    this.orderMessage = message;
+                    this.orderMessageType = type;
+                    
+                    // Auto-hide success messages after 5 seconds
+                    if (type === 'success') {
+                        setTimeout(() => {
+                            this.orderMessage = '';
+                        }, 5000);
                     }
                 }
             }
